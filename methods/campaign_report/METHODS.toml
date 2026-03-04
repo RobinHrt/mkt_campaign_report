@@ -1,0 +1,11 @@
+[package]
+name = "campaign_report"
+address = "github.com/RobinHrt/mkt_campaign_report"
+version = "1.0.0"
+description = "Campaign Report: multi-channel campaign analysis with optimization recommendations"
+license = "MIT"
+mthds_version = ">=1.0.0"
+main_pipe = "compile_campaign_report"
+
+[exports.mkt_campaign_report]
+pipes = ["compile_campaign_report", "extract_channel_data", "analyze_channel", "process_single_channel", "analyze_all_channels", "compile_cross_channel_report"]

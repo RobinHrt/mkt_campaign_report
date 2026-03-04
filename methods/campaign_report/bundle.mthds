@@ -1,0 +1,144 @@
+domain = "mkt_campaign_report"
+description = "Compiles a unified multi-channel campaign report from individual channel data exports (CSV/PDF). Extracts and normalizes metrics across channels, analyzes cross-channel performance, and produces an executive campaign report with optimization recommendations."
+main_pipe = "compile_campaign_report"
+
+# --- Concepts ---
+
+[concept.ChannelPerformance]
+description = "Normalized performance metrics for a single marketing channel"
+
+[concept.ChannelPerformance.structure]
+channel_name = { type = "text", description = "Marketing channel name (e.g., Google Ads, Meta, HubSpot)", required = true }
+spend = { type = "text", description = "Total spend on this channel" }
+impressions = { type = "text", description = "Total impressions" }
+clicks = { type = "text", description = "Total clicks" }
+conversions = { type = "text", description = "Total conversions" }
+ctr = { type = "text", description = "Click-through rate" }
+cpc = { type = "text", description = "Cost per click" }
+cpa = { type = "text", description = "Cost per acquisition" }
+roas = { type = "text", description = "Return on ad spend (if revenue data available)" }
+performance_vs_goal = { choices = ["exceeding", "on_target", "underperforming", "significantly_underperforming"], description = "Performance relative to campaign goals", required = true }
+top_performing_creatives = { type = "text", description = "Top performing creatives/ads by CTR and conversion rate" }
+underperformers = { type = "text", description = "Underperforming creatives/ads by CPA" }
+best_audience_segments = { type = "text", description = "Audience segments that converted best" }
+
+[concept.CampaignReport]
+description = "Unified multi-channel campaign performance report"
+
+[concept.CampaignReport.structure]
+executive_summary = { type = "text", description = "3-4 sentence summary answering: did the campaign work?", required = true }
+goal_attainment = { choices = ["exceeded", "met", "partially_met", "missed"], description = "Overall campaign goal attainment", required = true }
+total_spend = { type = "text", description = "Total spend across all channels", required = true }
+total_conversions = { type = "text", description = "Total conversions across all channels", required = true }
+blended_cpa = { type = "text", description = "Blended cost per acquisition across channels" }
+blended_roas = { type = "text", description = "Blended return on ad spend" }
+channel_performance_summary = { type = "text", description = "Channel-by-channel performance with commentary", required = true }
+attribution_insights = { type = "text", description = "Which channels drive awareness vs. conversion" }
+budget_allocation_efficiency = { type = "text", description = "Which channel delivers best marginal return" }
+recommended_budget_reallocation = { type = "text", description = "Specific budget reallocation recommendations" }
+optimization_recommendations = { type = "text", description = "Specific, actionable optimization recommendations", required = true }
+next_campaign_adjustments = { type = "text", description = "Recommended adjustments for the next campaign" }
+
+# --- Pipes ---
+
+[pipe.extract_channel_data]
+type = "PipeExtract"
+description = "Extract data from a channel report document"
+inputs = { channel_report = "Document" }
+output = "Page[]"
+model = "@default-extract-document"
+
+[pipe.analyze_channel]
+type = "PipeLLM"
+description = "Analyze a single channel's performance data"
+inputs = { pages = "Page[]", campaign_goals = "Text" }
+output = "ChannelPerformance"
+model = "$engineering-structured"
+prompt = """You are a marketing analyst normalizing channel performance data.
+
+Campaign Goals:
+@campaign_goals
+
+Channel Report Data:
+@pages
+
+Extract and normalize the performance metrics for this channel:
+
+1. **Channel identification**: What channel is this data from?
+
+2. **Core metrics**: Extract spend, impressions, clicks, conversions. Calculate CTR, CPC, CPA. Calculate ROAS if revenue data is available.
+
+3. **Performance vs. goal**: Based on the campaign goals provided, rate this channel as exceeding, on_target, underperforming, or significantly_underperforming. Justify the rating.
+
+4. **Top performers**: Which creatives, ads, or campaigns performed best by CTR and conversion rate?
+
+5. **Underperformers**: Which creatives or campaigns have the highest CPA and should be cut or revised?
+
+6. **Best audience segments**: Which audience segments converted best?
+
+If exact numbers aren't available for a metric, note what data is missing. Normalize all monetary values to the same currency."""
+
+[pipe.process_single_channel]
+type = "PipeSequence"
+description = "Extract and analyze a single channel report"
+inputs = { channel_report = "Document", campaign_goals = "Text" }
+output = "ChannelPerformance"
+steps = [
+    { pipe = "extract_channel_data", result = "pages" },
+    { pipe = "analyze_channel", result = "channel_performance" },
+]
+
+[pipe.analyze_all_channels]
+type = "PipeBatch"
+description = "Analyze all channel reports in parallel"
+inputs = { channel_reports = "Document[]", campaign_goals = "Text" }
+output = "ChannelPerformance[]"
+branch_pipe_code = "process_single_channel"
+input_list_name = "channel_reports"
+input_item_name = "channel_report"
+
+[pipe.compile_cross_channel_report]
+type = "PipeLLM"
+description = "Compile cross-channel analysis and campaign report"
+inputs = { channel_performances = "ChannelPerformance[]", campaign_goals = "Text" }
+output = "CampaignReport"
+model = "$deep-analysis"
+prompt = """You are a senior marketing analyst compiling a unified campaign report.
+
+Campaign Goals:
+@campaign_goals
+
+Channel Performance Data:
+@channel_performances
+
+Compile a comprehensive multi-channel campaign report:
+
+1. **Executive summary**: 3-4 sentences answering "Did the campaign work?" Be direct about results.
+
+2. **Goal attainment**: Rate overall as exceeded, met, partially_met, or missed.
+
+3. **Aggregate metrics**: Calculate total spend, total conversions, blended CPA, and blended ROAS across all channels.
+
+4. **Channel-by-channel summary**: For each channel, summarize performance with brief commentary on what worked and what didn't.
+
+5. **Attribution insights**: Which channels primarily drove awareness (impressions, reach)? Which drove conversion? How do they work together?
+
+6. **Budget efficiency**: Which channel delivers the best marginal return? Where is spend being wasted?
+
+7. **Budget reallocation**: Recommend specific budget shifts (e.g., "Move 20% of Meta spend to Google Search where CPA is 40% lower").
+
+8. **Optimization recommendations**: List 3-5 specific, actionable optimizations. Not "improve targeting" but "Pause audience segment X on Meta where CPA is 3x average."
+
+9. **Next campaign adjustments**: What should change for the next campaign?
+
+Be data-driven and specific. Every recommendation should reference a number."""
+
+[pipe.compile_campaign_report]
+type = "PipeSequence"
+description = "Batch-analyze channel reports and compile a unified campaign report"
+inputs = { channel_reports = "Document[]", campaign_goals = "Text" }
+output = "CampaignReport"
+steps = [
+    { pipe = "analyze_all_channels", result = "channel_performances" },
+    { pipe = "compile_cross_channel_report", result = "campaign_report" },
+]

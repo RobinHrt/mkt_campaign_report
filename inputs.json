@@ -1,0 +1,16 @@
+{
+  "channel_reports": {
+    "concept": "native.Document",
+    "content": [
+      {
+        "url": "path/to/channel-report-1.pdf"
+      }
+    ]
+  },
+  "campaign_goals": {
+    "concept": "native.Text",
+    "content": {
+      "text": "text_value"
+    }
+  }
+}
